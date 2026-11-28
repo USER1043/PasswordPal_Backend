@@ -10,24 +10,23 @@
 --   mfa_settings     - TOTP secrets and backup codes
 --   login_attempts   - rate-limiting and brute-force detection
 --   recovery_keys    - public key for signature-based master password reset
---   refresh_tokens   - token rotation with revocation chain
---   sync_queue       - offline operation queue per device
---   conflicts        - sync conflict tracking and resolution
+--   recovery_challenges - one-time challenges for recovery
+--   device_events    - revoke / block / unblock history
 --
 -- ARCHITECTURE DECISIONS:
 --   - Audit logging is LOCAL ONLY (SQLite per device). No server-side audit table.
 --     The server structurally cannot log vault-level activity - this is a hard
 --     architectural guarantee, not just a policy promise.
---   - refresh_token in user_devices is legacy. refresh_tokens table is the
---     authoritative token store going forward.
+--   - Refresh tokens are stored SHA-256 hashed in user_devices.refresh_token,
+--     one per device. Sync queueing and conflict handling happen on the device,
+--     so there are no server-side queue or conflict tables.
+--   - Emails are stored lowercase and are unique regardless of case.
 --
 -- APPLICATION-LAYER RESPONSIBILITIES (not enforceable by DB):
---   1. refresh_token / token_hash must be SHA-256 hashed before INSERT and before lookup.
+--   1. refresh_token must be SHA-256 hashed before INSERT and before lookup.
 --      Never store or compare raw tokens.
 --   2. device_fingerprint must be generated client-side on first install and
 --      persisted in secure storage (Keychain/Keystore). Never server-generated.
---   3. last_country and refresh_tokens.created_country must be resolved via
---      MaxMind GeoLite2 server-side on login. Raw IP must never reach the DB.
 -- ============================================================================
 
 CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
@@ -37,7 +36,8 @@ CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
 -- ============================================================================
 CREATE TABLE IF NOT EXISTS public.users (
     id              UUID        PRIMARY KEY DEFAULT uuid_generate_v4(),
-    email           TEXT        NOT NULL UNIQUE,
+    email           TEXT        NOT NULL            -- Stored lowercase; unique via uq_users_email_lower
+                                CONSTRAINT users_email_lowercase CHECK (email = lower(email)),
     salt            TEXT        NOT NULL,           -- Base64 per-user salt for Argon2id KDF
     server_hash     TEXT        NOT NULL,           -- Argon2id hash of client AuthKey (NOT the master password)
     wrapped_mek     TEXT        NOT NULL,           -- Master Encryption Key wrapped with KEK (Base64)
@@ -49,7 +49,7 @@ CREATE TABLE IF NOT EXISTS public.users (
 );
 
 -- Case-insensitive email lookup - prevents duplicate accounts differing only in case
-CREATE INDEX IF NOT EXISTS idx_users_email ON public.users (lower(email));
+CREATE UNIQUE INDEX IF NOT EXISTS uq_users_email_lower ON public.users (lower(email));
 
 -- ============================================================================
 -- 2. VAULT RECORDS
@@ -70,7 +70,6 @@ CREATE TABLE IF NOT EXISTS public.vault_records (
 
 -- Primary sync query pattern: delta sync by user + time
 CREATE INDEX IF NOT EXISTS idx_vault_records_sync        ON public.vault_records (user_id, updated_at DESC);
-CREATE INDEX IF NOT EXISTS idx_vault_records_record_type ON public.vault_records (record_type);
 
 -- ============================================================================
 -- 3. USER DEVICES
@@ -86,12 +85,9 @@ CREATE TABLE IF NOT EXISTS public.user_devices (
     is_blocked          BOOLEAN     NOT NULL DEFAULT FALSE, -- User blocked this device from their account.
                                                     -- Unlike is_revoked, a re-login does not clear it.
     blocked_at          TIMESTAMPTZ,                -- Nullable - set when device is blocked
-    refresh_token       TEXT,                       -- Legacy field. refresh_tokens table is authoritative.
-                                                    -- If used: store SHA-256 hash only, never raw token.
-    token_expires_at    TIMESTAMPTZ NOT NULL,       -- Server-side TTL for the legacy refresh_token field
-    last_country        TEXT,                       -- Nullable ISO 3166-1 alpha-2 (e.g. 'IN', 'US').
-                                                    -- Resolved via MaxMind GeoLite2. Raw IP never stored.
-                                                    -- NULL is valid: VPN, private IP, unmapped range.
+    refresh_token       TEXT,                       -- SHA-256 hash of the device's current refresh token.
+                                                    -- Never store the raw token.
+    token_expires_at    TIMESTAMPTZ NOT NULL,       -- Server-side expiry of refresh_token
     trusted_until       TIMESTAMPTZ,                -- Nullable - MFA step-up trust window expiry
     last_login          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -143,6 +139,9 @@ CREATE TABLE IF NOT EXISTS public.login_attempts (
 CREATE INDEX IF NOT EXISTS idx_login_attempts_ip   ON public.login_attempts (ip_address);
 CREATE INDEX IF NOT EXISTS idx_login_attempts_time ON public.login_attempts (attempt_time);
 
+-- Audit log: a user's attempts, newest first
+CREATE INDEX IF NOT EXISTS idx_login_attempts_user ON public.login_attempts (user_id, attempt_time DESC);
+
 -- Suspicious-login tracking: attempts per device over time
 CREATE INDEX IF NOT EXISTS idx_login_attempts_device
     ON public.login_attempts (device_id, attempt_time DESC)
@@ -176,62 +175,7 @@ CREATE TABLE IF NOT EXISTS public.recovery_challenges (
 CREATE INDEX IF NOT EXISTS idx_recovery_challenges_user ON public.recovery_challenges (user_id, expires_at);
 
 -- ============================================================================
--- 7. REFRESH TOKENS
--- ============================================================================
-CREATE TABLE IF NOT EXISTS public.refresh_tokens (
-    id                   UUID        PRIMARY KEY DEFAULT uuid_generate_v4(),
-    user_id              UUID        REFERENCES public.users(id) ON DELETE CASCADE,
-    device_id            UUID        REFERENCES public.user_devices(id) ON DELETE CASCADE,
-    token_hash           TEXT        NOT NULL,      -- SHA-256 hash of the issued token. Never store raw.
-    expires_at           TIMESTAMPTZ NOT NULL,
-    is_revoked           BOOLEAN     NOT NULL DEFAULT FALSE,
-    created_country      TEXT,                      -- Nullable ISO 3166-1 alpha-2.
-                                                    -- Resolved via MaxMind GeoLite2. Raw IP never stored.
-    replaced_by_token_id UUID,                      -- Token rotation chain - points to the successor token.
-                                                    -- Enables replay attack detection.
-    created_at           TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
-
--- Most frequent query in the system - every auth request hits this
-CREATE INDEX IF NOT EXISTS idx_refresh_tokens_hash ON public.refresh_tokens (token_hash)
-    WHERE is_revoked = FALSE;
-
--- ============================================================================
--- 8. SYNC QUEUE
--- ============================================================================
-CREATE TABLE IF NOT EXISTS public.sync_queue (
-    id                      UUID        PRIMARY KEY DEFAULT uuid_generate_v4(),
-    user_id                 UUID        REFERENCES public.users(id) ON DELETE CASCADE,
-    device_id               UUID        REFERENCES public.user_devices(id) ON DELETE CASCADE,
-    record_id               UUID        NOT NULL,
-    operation_type          TEXT        CHECK (operation_type IN ('INSERT', 'UPDATE', 'DELETE')),
-    encrypted_data          TEXT,                   -- Nullable - not needed for DELETE operations
-    version_at_time_of_edit INTEGER,
-    retry_count             INTEGER     DEFAULT 0,
-    created_at              TIMESTAMPTZ DEFAULT NOW(),
-    processed_at            TIMESTAMPTZ             -- Nullable - set when successfully processed
-);
-
-CREATE INDEX IF NOT EXISTS idx_sync_queue_user_device ON public.sync_queue (user_id, device_id, created_at DESC);
-
--- ============================================================================
--- 9. CONFLICTS
--- ============================================================================
-CREATE TABLE IF NOT EXISTS public.conflicts (
-    id                UUID        PRIMARY KEY DEFAULT uuid_generate_v4(),
-    user_id           UUID        REFERENCES public.users(id) ON DELETE CASCADE,
-    record_id         UUID        NOT NULL,
-    server_version    INTEGER,
-    local_version     INTEGER,
-    conflict_data_enc TEXT,                         -- Encrypted snapshot of the conflicting state
-    resolution_type   TEXT        CHECK (resolution_type IN ('SERVER_WINS', 'CLIENT_WINS', 'MANUAL_MERGE')),
-    resolved_at       TIMESTAMPTZ
-);
-
-CREATE INDEX IF NOT EXISTS idx_conflicts_user ON public.conflicts (user_id, record_id);
-
--- ============================================================================
--- 10. DEVICE EVENTS
+-- 7. DEVICE EVENTS
 -- ============================================================================
 -- History of revoke / block / unblock actions, shown in the audit log.
 CREATE TABLE IF NOT EXISTS public.device_events (
@@ -257,9 +201,6 @@ ALTER TABLE public.user_devices    ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.mfa_settings    ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.login_attempts  ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.recovery_keys   ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.refresh_tokens  ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.sync_queue      ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.conflicts       ENABLE ROW LEVEL SECURITY;
 -- Backend-only table: no policies, so only the service role can read or write it
 ALTER TABLE public.device_events   ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.recovery_challenges ENABLE ROW LEVEL SECURITY;
@@ -272,9 +213,6 @@ DROP POLICY IF EXISTS "Users can manage their own mfa settings"  ON public.mfa_s
 DROP POLICY IF EXISTS "Allow all for mfa_settings"               ON public.mfa_settings;
 DROP POLICY IF EXISTS "Allow all for login_attempts"             ON public.login_attempts;
 DROP POLICY IF EXISTS "Allow all for recovery_keys"              ON public.recovery_keys;
-DROP POLICY IF EXISTS "Allow all for refresh_tokens"             ON public.refresh_tokens;
-DROP POLICY IF EXISTS "Allow all for sync_queue"                 ON public.sync_queue;
-DROP POLICY IF EXISTS "Allow all for conflicts"                  ON public.conflicts;
 
 -- User-scoped policies (each user reads and writes only their own data)
 CREATE POLICY "Users can see their own data"
