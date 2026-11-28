@@ -43,7 +43,7 @@ Bold arrows leave the device. Everything else stays in the app.
 
 ## Brute-force protection
 
-`utils/attemptLimit.js` implements one shared budget: **5 failed attempts per IP per 15 minutes**, counted in `login_attempts`. It covers login, recovery, `verify-password`, `change-password`, 2FA login verification, backup-code redemption and 2FA disable. Because the budget is shared, switching endpoint does not reset it. Attempts that fail only because the device is blocked are not counted. Over the limit the API answers `429`. Client IPs come from `req.ip`, which depends on `TRUST_PROXY_HOPS`.
+`utils/attemptLimit.js` implements one shared budget: **5 failed attempts per IP per 15 minutes**, counted in `login_attempts`. It covers login, recovery, `verify-password`, `change-password`, 2FA login verification, backup-code redemption and 2FA disable. Because the budget is shared, switching endpoint does not reset it. Attempts that fail only because the device is blocked are not counted. Over the limit the API answers `429`. Client IPs come from `getClientIp` (`utils/clientIp.js`): the `CLIENT_IP_HEADER` edge header when configured (Cloudflare's `CF-Connecting-IP` in production), otherwise `req.ip`, which depends on `TRUST_PROXY_HOPS`. If the client IP resolves to a proxy address, every user shares one budget and a few failed attempts lock everyone out, so check it after any hosting change.
 
 ## Two-factor authentication
 

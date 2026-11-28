@@ -36,7 +36,7 @@ flowchart LR
 ### Cross-cutting pieces
 
 - **Database gatekeeper** (`app.js`). While `config/db.js` reports that Supabase is unreachable, every `/api` and `/auth` route (except `/auth/logout`) answers `503`. The app uses this to switch to offline mode quickly instead of waiting for 500s. `GET /health` is `204` when the database is reachable and `503` otherwise.
-- **Client IP** (`utils/clientIp.js`). `TRUST_PROXY_HOPS` sets how many proxies Express trusts when reading `X-Forwarded-For`. Rate limiting and the audit log use `req.ip`, so this must match the deployment.
+- **Client IP** (`utils/clientIp.js`, `getClientIp`). With `CLIENT_IP_HEADER` set (e.g. `cf-connecting-ip` behind Cloudflare), the client IP is read from that edge header, which clients cannot override and which does not depend on the proxies behind the edge. Otherwise, or if the header is missing or invalid, it is `req.ip`, where `TRUST_PROXY_HOPS` sets how many proxies Express trusts in `X-Forwarded-For`. Rate limiting and the audit log both use `getClientIp`, so this must match the deployment.
 - **CORS** allows `FRONTEND_URL` (default `http://localhost:5173`), `http://tauri.localhost` and `tauri://localhost`, with credentials.
 - **Dev-only routes** (`/scripts` static files and `/auth/totp/dev/backup-codes/generate`) are not mounted when `NODE_ENV=production`.
 

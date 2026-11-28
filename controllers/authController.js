@@ -9,6 +9,7 @@ import { getClientDeviceId, issueSession, setSessionCookies } from "../utils/ses
 import { buildRecoveryMessage, verifyRecoverySignature } from "../utils/recoverySignature.js";
 import { newChallenge, storeChallenge, consumeChallenge, CHALLENGE_TTL_SECONDS } from "../models/recoveryChallengeModel.js";
 import { isRateLimited, sendRateLimited, recordFailedAttempt } from "../utils/attemptLimit.js";
+import { getClientIp } from "../utils/clientIp.js";
 
 // Configure Argon2id with consistent security parameters
 // Memory (m): 64 MiB, Time/Iterations (t): 3 passes, Parallelism (p): 4 lanes/threads
@@ -78,8 +79,8 @@ export const getParams = async (req, res) => {
 export const login = async (req, res) => {
   try {
     const { email, auth_hash } = req.body;
-    // req.ip honours X-Forwarded-For only from trusted proxies (see utils/clientIp.js)
-    const clientIp = req.ip || '0.0.0.0';
+    // Edge header or trusted X-Forwarded-For, depending on configuration (see utils/clientIp.js)
+    const clientIp = getClientIp(req);
     const userAgent = req.headers['user-agent'] || null;
     const deviceId = getClientDeviceId(req);
 

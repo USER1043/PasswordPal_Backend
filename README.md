@@ -83,7 +83,8 @@ All variables are listed in [.env.example](.env.example).
 | `PORT` | no | Listen port, default `3000` |
 | `NODE_ENV` | no | `production` turns on `Secure`/`SameSite=None` cookies and disables dev-only routes |
 | `FRONTEND_URL` | no | Extra allowed CORS origin, default `http://localhost:5173` (the Tauri origins are always allowed) |
-| `TRUST_PROXY_HOPS` | no | Number of reverse proxies in front of the app. Used to find the real client IP for rate limiting and the audit log. Default `0` |
+| `TRUST_PROXY_HOPS` | no | Number of reverse proxies in front of the app. Used to find the real client IP for rate limiting and the audit log when `CLIENT_IP_HEADER` is not set or the header is missing. Default `0` |
+| `CLIENT_IP_HEADER` | no | Header an edge proxy sets to the client IP and that clients cannot override, e.g. `cf-connecting-ip` behind Cloudflare. Takes precedence over `TRUST_PROXY_HOPS`. Only set it where that proxy is really in front of the app. Default unset |
 
 ## Scripts
 
@@ -138,7 +139,7 @@ docs/             Design and reference documents
 
 ## Deployment
 
-`render.yaml` describes a Render web service (`npm ci`, `npm start`, health check on `/health`). Set the variables from the table above in the Render dashboard. Behind Render's proxy, keep `TRUST_PROXY_HOPS=1`.
+`render.yaml` describes a Render web service (`npm ci`, `npm start`, health check on `/health`). Set the variables from the table above in the Render dashboard (the `envVars` in `render.yaml` only apply to services created as a Blueprint). `*.onrender.com` is served through Cloudflare, so set `CLIENT_IP_HEADER=cf-connecting-ip`; keep `TRUST_PROXY_HOPS=1` as the fallback.
 
 ## License
 
