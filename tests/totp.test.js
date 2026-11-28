@@ -20,7 +20,7 @@ vi.mock('../models/userModel.js', () => ({
 }));
 
 vi.mock('../models/deviceModel.js', () => ({
-    registerUserDevice: vi.fn().mockResolvedValue({ id: 'device-1', is_revoked: false, is_blocked: false }),
+    registerUserDevice: vi.fn().mockResolvedValue({ id: 'device-1', is_revoked: false }),
     setDeviceRefreshToken: vi.fn().mockResolvedValue(),
     getDeviceForSession: vi.fn(),
     setDeviceTrusted: vi.fn().mockResolvedValue(),
@@ -65,7 +65,7 @@ describe('TOTP Routes', () => {
         validToken = jwt.sign({ id: '123', email: 'test@example.com', did: 'device-1' }, process.env.JWT_SECRET);
         // Issued after the password step of an MFA login - not yet a session
         pendingToken = jwt.sign({ id: '123', email: 'test@example.com', type: 'mfa-pending' }, process.env.JWT_SECRET);
-        deviceModel.getDeviceForSession.mockResolvedValue({ is_revoked: false, is_blocked: false });
+        deviceModel.getDeviceForSession.mockResolvedValue({ is_revoked: false });
         secret = speakeasy.generateSecret({ length: 20 });
     });
 
@@ -163,24 +163,6 @@ describe('TOTP Routes', () => {
             expect(deviceModel.registerUserDevice).toHaveBeenCalledWith('123', expect.any(String), DEVICE_ID);
         });
 
-        it('should not issue a session to a blocked device', async () => {
-            const validCode = speakeasy.totp({ secret: secret.base32, encoding: 'base32' });
-            db.getMfaSettings.mockResolvedValue({
-                is_totp_enabled: true,
-                totp_secret_enc: `encrypted_${secret.base32}`
-            });
-            deviceModel.registerUserDevice.mockResolvedValueOnce({ id: 'device-1', is_revoked: true, is_blocked: true });
-
-            const res = await request(app)
-                .post('/totp/verify-login')
-                .set('Cookie', [`sb-access-token=${pendingToken}`])
-                .set('X-Device-Id', DEVICE_ID)
-                .send({ code: validCode });
-
-            expect(res.status).toBe(403);
-            expect(res.body.code).toBe('DEVICE_BLOCKED');
-            expect(deviceModel.setDeviceRefreshToken).not.toHaveBeenCalled();
-        });
     });
 
     describe('POST /totp/disable', () => {
@@ -285,7 +267,7 @@ describe('TOTP Routes', () => {
         });
 
         it.each(managementRoutes)('%s %s rejects a revoked device', async (method, path) => {
-            deviceModel.getDeviceForSession.mockResolvedValue({ is_revoked: true, is_blocked: false });
+            deviceModel.getDeviceForSession.mockResolvedValue({ is_revoked: true });
 
             const res = await request(app)[method](path)
                 .set('Cookie', [`sb-access-token=${validToken}`])

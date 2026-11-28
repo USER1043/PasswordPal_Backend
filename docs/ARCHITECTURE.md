@@ -72,17 +72,17 @@ The `mfa-pending` token is not a session. `verifySession` rejects it because it 
 stateDiagram-v2
     [*] --> Active: login or 2FA success
     Active --> Active: access token expires (15 min) -> POST /auth/refresh
-    Active --> Revoked: device revoked or blocked, password changed elsewhere, recovery
+    Active --> Revoked: device revoked, password changed elsewhere, recovery
     Active --> Expired: refresh token expires (7 days)
     Revoked --> [*]: 401 SESSION_REVOKED
     Expired --> [*]: 401, log in again
 ```
 
 - **Tokens.** `setSessionCookies` (`utils/session.js`) signs an access token (15 min) and a refresh token (7 days) with the claims `id`, `email`, `did` (device row id) and `auth_time` (when the password was last proven). Both are `HttpOnly` cookies: `SameSite=Strict` in development, `Secure` + `SameSite=None` in production.
-- **Per-request device check.** `verifySession` verifies the JWT and then reads the device row. If the device is missing, revoked or blocked, the request fails with `401 SESSION_REVOKED`. The database is the source of truth on every request, not the token lifetime. If the lookup itself fails, the request fails with `503` rather than letting the session through.
+- **Per-request device check.** `verifySession` verifies the JWT and then reads the device row. If the device is missing or revoked, the request fails with `401 SESSION_REVOKED`. The database is the source of truth on every request, not the token lifetime. If the lookup itself fails, the request fails with `503` rather than letting the session through.
 - **Refresh.** `POST /auth/refresh` repeats the device check, issues new cookies and keeps the original `auth_time`, so a silent refresh never looks like a fresh password entry. The refresh token is stored as a SHA-256 hash.
 - **Fresh authentication.** `requireFreshAuth` allows an action only if `auth_time` is within 5 minutes. A user gets a fresh `auth_time` by logging in or calling `POST /auth/verify-password`. It answers `403 REAUTH_REQUIRED` (not 401) so the client asks for the password instead of trying to refresh.
-- **Ending sessions.** Logout, device revoke/block, password change (all other devices), and recovery (all devices) end sessions. See [SECURITY_MODEL.md](SECURITY_MODEL.md).
+- **Ending sessions.** Logout, device revoke, password change (all other devices), and recovery (all devices) end sessions. See [SECURITY_MODEL.md](SECURITY_MODEL.md).
 
 ## Vault storage and sync
 

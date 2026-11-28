@@ -13,7 +13,6 @@ vi.mock('../middleware/verifySession.js', () => ({
 vi.mock('../models/deviceModel.js', () => ({
     getDevicesByUserId: vi.fn(),
     revokeDeviceById: vi.fn(),
-    setDeviceBlocked: vi.fn(),
 }));
 
 vi.mock('../models/deviceEventModel.js', () => ({
@@ -33,7 +32,6 @@ app.use('/api/devices', deviceRoutes);
 describe('Device Routes', () => {
     beforeEach(() => {
         vi.clearAllMocks();
-        deviceModel.setDeviceBlocked.mockResolvedValue();
         deviceModel.revokeDeviceById.mockResolvedValue();
         recordDeviceEvent.mockResolvedValue();
     });
@@ -62,13 +60,21 @@ describe('Device Routes', () => {
             expect(res.status).toBe(500);
             expect(recordDeviceEvent).not.toHaveBeenCalled();
         });
+
+        it('should still succeed if recording the event fails', async () => {
+            recordDeviceEvent.mockRejectedValue(new Error('insert failed'));
+
+            const res = await request(app).post('/api/devices/device-other/revoke');
+
+            expect(res.status).toBe(200);
+        });
     });
 
     describe('GET /api/devices', () => {
         it('should flag the current device by the session device ID', async () => {
             deviceModel.getDevicesByUserId.mockResolvedValue([
-                { id: 'device-current', device_name: 'linux/me', is_blocked: false },
-                { id: 'device-other', device_name: 'windows/me', is_blocked: true },
+                { id: 'device-current', device_name: 'linux/me' },
+                { id: 'device-other', device_name: 'windows/me' },
             ]);
 
             const res = await request(app).get('/api/devices');
@@ -76,52 +82,18 @@ describe('Device Routes', () => {
             expect(res.status).toBe(200);
             expect(res.body.devices).toEqual([
                 expect.objectContaining({ id: 'device-current', isCurrent: true }),
-                expect.objectContaining({ id: 'device-other', isCurrent: false, is_blocked: true }),
+                expect.objectContaining({ id: 'device-other', isCurrent: false }),
             ]);
         });
     });
 
-    describe('POST /api/devices/:id/block', () => {
-        it('should block another device', async () => {
-            const res = await request(app).post('/api/devices/device-other/block');
-
-            expect(res.status).toBe(200);
-            expect(deviceModel.setDeviceBlocked).toHaveBeenCalledWith('device-other', 'user-123', true);
-            expect(recordDeviceEvent).toHaveBeenCalledWith(eventFor('block', 'device-other'));
-        });
-
-        it('should still succeed if recording the event fails', async () => {
-            recordDeviceEvent.mockRejectedValue(new Error('insert failed'));
-
-            const res = await request(app).post('/api/devices/device-other/block');
-
-            expect(res.status).toBe(200);
-        });
-
-        it('should refuse to block the current device', async () => {
-            const res = await request(app).post('/api/devices/device-current/block');
-
-            expect(res.status).toBe(400);
-            expect(deviceModel.setDeviceBlocked).not.toHaveBeenCalled();
-            expect(recordDeviceEvent).not.toHaveBeenCalled();
-        });
-
-        it("should return 404 for a device the user doesn't own", async () => {
-            deviceModel.setDeviceBlocked.mockRejectedValue(new Error('Device not found or not owned by user'));
-
-            const res = await request(app).post('/api/devices/someone-elses/block');
+    describe('blocking was removed', () => {
+        it.each(['block', 'unblock'])('POST /api/devices/:id/%s no longer exists', async (action) => {
+            const res = await request(app).post(`/api/devices/device-other/${action}`);
 
             expect(res.status).toBe(404);
-        });
-    });
-
-    describe('POST /api/devices/:id/unblock', () => {
-        it('should unblock a device', async () => {
-            const res = await request(app).post('/api/devices/device-other/unblock');
-
-            expect(res.status).toBe(200);
-            expect(deviceModel.setDeviceBlocked).toHaveBeenCalledWith('device-other', 'user-123', false);
-            expect(recordDeviceEvent).toHaveBeenCalledWith(eventFor('unblock', 'device-other'));
+            expect(deviceModel.revokeDeviceById).not.toHaveBeenCalled();
+            expect(recordDeviceEvent).not.toHaveBeenCalled();
         });
     });
 });

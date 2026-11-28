@@ -46,9 +46,9 @@ vi.mock("../models/loginAttemptModel.js", () => ({
   countRecentFailedAttempts: vi.fn().mockResolvedValue(0),
 }));
 vi.mock("../models/deviceModel.js", () => ({
-  registerUserDevice: vi.fn().mockResolvedValue({ id: "device-row-1", is_revoked: false, is_blocked: false }),
+  registerUserDevice: vi.fn().mockResolvedValue({ id: "device-row-1", is_revoked: false }),
   setDeviceRefreshToken: vi.fn().mockResolvedValue(),
-  getDeviceForSession: vi.fn().mockResolvedValue({ is_revoked: false, is_blocked: false }),
+  getDeviceForSession: vi.fn().mockResolvedValue({ is_revoked: false }),
   setDeviceTrusted: vi.fn(),
 }));
 vi.mock("../utils/encryption.js", () => ({ encryptData: (d) => d, decryptData: () => SECRET }));

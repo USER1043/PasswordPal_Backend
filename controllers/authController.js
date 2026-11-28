@@ -101,12 +101,7 @@ export const login = async (req, res) => {
       return res.status(401).json({ error: "Invalid credentials" });
     }
 
-    // Reject blocked devices before spending an Argon2 verify on them
     const knownDevice = await getDeviceByClientId(user.id, deviceId);
-    if (knownDevice?.is_blocked) {
-      await recordLoginAttempt({ userId: user.id, ipAddress: clientIp, wasSuccessful: false, userAgent, deviceId, failureReason: "device_blocked" }).catch(() => { });
-      return res.status(403).json({ error: "This device has been blocked from this account.", code: "DEVICE_BLOCKED" });
-    }
 
     const isValid = await argon2.verify(user.server_hash, auth_hash, argon2Options);
 
@@ -176,10 +171,10 @@ export const refresh = async (req, res) => {
 
     const decoded = jwt.verify(refreshToken, process.env.JWT_SECRET);
 
-    // Refresh tokens are bound to a device row; a revoked/blocked device can't renew.
+    // Refresh tokens are bound to a device row; a revoked device can't renew.
     if (!decoded.did) return rejectSession();
     const device = await getDeviceForSession(decoded.did, decoded.id);
-    if (!device || device.is_revoked || device.is_blocked) return rejectSession();
+    if (!device || device.is_revoked) return rejectSession();
 
     const { refreshToken: newRefreshToken } = setSessionCookies(res, {
       id: decoded.id,

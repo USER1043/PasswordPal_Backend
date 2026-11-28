@@ -21,7 +21,7 @@ vi.mock("../models/loginAttemptModel.js", () => ({
   countRecentFailedAttempts: vi.fn().mockResolvedValue(0),
 }));
 vi.mock("../models/deviceModel.js", () => ({
-  getDeviceForSession: vi.fn().mockResolvedValue({ is_revoked: false, is_blocked: false }),
+  getDeviceForSession: vi.fn().mockResolvedValue({ is_revoked: false }),
 }));
 vi.mock("../utils/encryption.js", () => ({ encryptData: (d) => d, decryptData: () => SECRET }));
 vi.mock("../config/db.js", () => ({ supabase: {} }));

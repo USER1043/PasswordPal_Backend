@@ -1,4 +1,4 @@
-import { getDevicesByUserId, revokeDeviceById, setDeviceBlocked } from '../models/deviceModel.js';
+import { getDevicesByUserId, revokeDeviceById } from '../models/deviceModel.js';
 import { recordDeviceEvent } from '../models/deviceEventModel.js';
 import { supabase } from '../config/db.js';
 
@@ -43,30 +43,6 @@ export const revokeDevice = async (req, res) => {
         return res.status(500).json({ error: "Failed to revoke device" });
     }
 };
-
-const setBlocked = (blocked) => async (req, res) => {
-    try {
-        const userId = req.user.id;
-        const deviceId = req.params.id;
-
-        if (blocked && deviceId === req.user.did) {
-            return res.status(400).json({ error: "You can't block the device you're using." });
-        }
-
-        await setDeviceBlocked(deviceId, userId, blocked);
-        await logDeviceEvent(req, blocked ? "block" : "unblock");
-        return res.status(200).json({ message: blocked ? "Device blocked" : "Device unblocked" });
-    } catch (err) {
-        console.error(`${blocked ? "Block" : "Unblock"} device error:`, err);
-        if (err.message === "Device not found or not owned by user") {
-            return res.status(404).json({ error: "Device not found" });
-        }
-        return res.status(500).json({ error: `Failed to ${blocked ? "block" : "unblock"} device` });
-    }
-};
-
-export const blockDevice = setBlocked(true);
-export const unblockDevice = setBlocked(false);
 
 export const registerDevice = async (req, res) => {
     try {

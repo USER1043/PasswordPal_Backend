@@ -1,6 +1,7 @@
 // models/deviceEventModel.js
 // Data access layer for the device_events table.
-// Records revoke / block / unblock actions so they show up in the audit log.
+// Records device sign-outs (revoke) so they show up in the audit log.
+// Older rows may also hold 'block' / 'unblock' from before blocking was removed.
 
 import { supabase } from "../config/db.js";
 
@@ -11,7 +12,7 @@ import { supabase } from "../config/db.js";
  *
  * @param {Object} params
  * @param {string} params.userId - UUID of the account owner.
- * @param {'revoke'|'block'|'unblock'} params.action
+ * @param {'revoke'} params.action
  * @param {string} params.targetDeviceId - user_devices.id the action was applied to.
  * @param {string} params.actorDeviceId - user_devices.id of the session that performed it.
  */

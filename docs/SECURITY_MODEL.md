@@ -36,14 +36,14 @@ Bold arrows leave the device. Everything else stays in the app.
 
 - **Passwords.** Login compares `auth_hash` to `server_hash` with Argon2id (`m=65536`, `t=3`, `p=4`). Unknown email and wrong password produce the same `401 Invalid credentials`.
 - **Cookies.** Access (15 min) and refresh (7 days) tokens are `HttpOnly`. In production they are `Secure` and `SameSite=None` (the Tauri app is cross-origin); in development `SameSite=Strict`.
-- **Device binding.** Each session carries a device id (`did`) and each request is checked against the device row. A revoked or blocked device gets `401 SESSION_REVOKED` on its next request. Blocked devices are also refused at login before the password is checked.
+- **Device binding.** Each session carries a device id (`did`) and each request is checked against the device row. A revoked (signed-out) device gets `401 SESSION_REVOKED` on its next request and must sign in again. Revoking acts on one installation: someone who knows the master password can reinstall and sign in, so the app prompts to change the master password and to turn on two-factor, which is required on every device that is not explicitly trusted. (Device blocking was removed for that reason: it only refused one installation's device ID.)
 - **Refresh tokens.** Stored only as SHA-256 hashes. A refresh checks the device row again and keeps the original `auth_time`.
 - **Fresh authentication.** Export and account deletion need a password check within the last 5 minutes (`requireFreshAuth`, `403 REAUTH_REQUIRED`).
 - **Password change.** Requires the current password, replaces `salt`, `wrapped_mek` and `server_hash` with the values the app sends (the app re-wraps the same vault key, so vault data is not re-encrypted), signs out all other devices and clears every trusted device.
 
 ## Brute-force protection
 
-`utils/attemptLimit.js` implements one shared budget: **5 failed attempts per IP per 15 minutes**, counted in `login_attempts`. It covers login, recovery, `verify-password`, `change-password`, 2FA login verification, backup-code redemption and 2FA disable. Because the budget is shared, switching endpoint does not reset it. Attempts that fail only because the device is blocked are not counted. Over the limit the API answers `429`. Client IPs come from `getClientIp` (`utils/clientIp.js`): the `CLIENT_IP_HEADER` edge header when configured (Cloudflare's `CF-Connecting-IP` in production), otherwise `req.ip`, which depends on `TRUST_PROXY_HOPS`. If the client IP resolves to a proxy address, every user shares one budget and a few failed attempts lock everyone out, so check it after any hosting change.
+`utils/attemptLimit.js` implements one shared budget: **5 failed attempts per IP per 15 minutes**, counted in `login_attempts`. It covers login, recovery, `verify-password`, `change-password`, 2FA login verification, backup-code redemption and 2FA disable. Because the budget is shared, switching endpoint does not reset it. Older `device_blocked` rows, from before device blocking was removed, are not counted. Over the limit the API answers `429`. Client IPs come from `getClientIp` (`utils/clientIp.js`): the `CLIENT_IP_HEADER` edge header when configured (Cloudflare's `CF-Connecting-IP` in production), otherwise `req.ip`, which depends on `TRUST_PROXY_HOPS`. If the client IP resolves to a proxy address, every user shares one budget and a few failed attempts lock everyone out, so check it after any hosting change.
 
 ## Two-factor authentication
 
@@ -79,7 +79,7 @@ Row Level Security is enabled on every table, and the `anon` and `authenticated`
 | :--- | :--- | :--- |
 | Database or backup leak | Ciphertext only; double-hashed auth value; TOTP secrets encrypted; refresh tokens hashed | Weak master passwords remain guessable offline against `wrapped_mek` |
 | Online password guessing | Shared per-IP limit, Argon2id cost | Attacker with many IPs; users behind one IP share a budget |
-| Stolen session cookie | `HttpOnly`, short access token, per-request device check, revoke/block | Valid until the user revokes the device or the refresh token expires |
+| Stolen session cookie | `HttpOnly`, short access token, per-request device check, revoke | Valid until the user revokes the device or the refresh token expires |
 | Captured recovery request | One-time signed challenge | None for replay; the recovery key itself must stay secret |
 | Captured 2FA code | Single-use steps, narrow window | A code can still be used once if the attacker is faster than the user |
 | Compromised server secrets | None for vault contents (server cannot decrypt) | `JWT_SECRET` leak allows forging sessions; rotate it |

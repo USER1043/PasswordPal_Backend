@@ -7,12 +7,12 @@ The server never receives the master password or any key that can decrypt a vaul
 ## Features
 
 - **Zero-knowledge accounts.** Register and log in with a client-derived `auth_hash`. The server stores only an Argon2id hash of it (`server_hash`) and the client-wrapped master key (`wrapped_mek`).
-- **Device-bound sessions.** Access (15 min) and refresh (7 days) JWTs live in `HttpOnly` cookies and carry a device id. Revoking or blocking a device ends its session on the next request.
+- **Device-bound sessions.** Access (15 min) and refresh (7 days) JWTs live in `HttpOnly` cookies and carry a device id. Revoking (signing out) a device ends its session on the next request.
 - **Two-factor authentication.** TOTP (RFC 6238) with single-use codes and one-time backup codes, plus an optional 30-day "trust this device".
 - **Signature-based account recovery.** The recovery key never leaves the app. Recovery needs an Ed25519 signature over a one-time challenge. See [docs/RECOVERY_SIGNATURE_DESIGN.md](docs/RECOVERY_SIGNATURE_DESIGN.md).
 - **Brute-force protection.** A shared per-IP limit of 5 failed attempts per 15 minutes across login, recovery, re-authentication, password change and 2FA checks.
 - **Encrypted vault storage and delta sync** with optimistic version locking, soft deletes and conflict responses.
-- **Device management and audit log** (login history, device revoke/block events).
+- **Device management and audit log** (login history, device sign-out events).
 - **Privacy proxies** for breach checks (k-anonymity prefix lookup) and favicons, so the client never contacts those services directly.
 - **Locked-down database.** Row Level Security is enabled on every table and `anon`/`authenticated` roles have no access. Only the backend's service key reads or writes data.
 
@@ -104,7 +104,7 @@ The `scripts/` folder also contains one-off helpers (schema inspection, manual M
 | `/auth` | Register, login, refresh, logout, re-authentication, recovery, password change |
 | `/auth/totp` | 2FA setup, login verification, backup codes, disable |
 | `/api/vault` | Vault CRUD and delta sync |
-| `/api/devices` | List, revoke, block, unblock devices |
+| `/api/devices` | List and revoke (sign out) devices |
 | `/api/audit-logs` | Login history and device events |
 | `/api/breach`, `/api/favicon` | Privacy-preserving proxies |
 | `/api/export`, `/api/delete-account` | Sensitive actions that need a fresh password check |

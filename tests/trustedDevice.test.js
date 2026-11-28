@@ -31,8 +31,8 @@ vi.mock("../utils/encryption.js", () => ({
 vi.mock("../models/deviceModel.js", async (importOriginal) => ({
   ...(await importOriginal()),
   getDeviceByClientId: vi.fn(),
-  getDeviceForSession: vi.fn().mockResolvedValue({ is_revoked: false, is_blocked: false }),
-  registerUserDevice: vi.fn().mockResolvedValue({ id: "device-row-1", is_revoked: false, is_blocked: false }),
+  getDeviceForSession: vi.fn().mockResolvedValue({ is_revoked: false }),
+  registerUserDevice: vi.fn().mockResolvedValue({ id: "device-row-1", is_revoked: false }),
   setDeviceRefreshToken: vi.fn().mockResolvedValue(),
   revokeOtherDevices: vi.fn().mockResolvedValue(),
   setDeviceTrusted: vi.fn().mockResolvedValue(),
@@ -83,7 +83,7 @@ const past = () => new Date(Date.now() - 1000).toISOString();
 const login = () =>
   request(app).post("/auth/login").set("X-Device-Id", DEVICE_ID).send({ email: "a@example.com", auth_hash: "h" });
 const knownDevice = (trusted_until) =>
-  deviceModel.getDeviceByClientId.mockResolvedValue({ id: "device-row-1", is_revoked: false, is_blocked: false, trusted_until });
+  deviceModel.getDeviceByClientId.mockResolvedValue({ id: "device-row-1", is_revoked: false, trusted_until });
 
 describe("trust this device is bound to the device", () => {
   beforeEach(() => {

@@ -198,7 +198,7 @@ export const verifyLogin = async (req, res) => {
       }
 
       // "Trust this device" is recorded on this device's row, so it only applies to
-      // this device and can be cancelled server-side (password change, revoke, block).
+      // this device and can be cancelled server-side (password change, revoke).
       if (req.body.trust_device) {
         // Best effort: if this fails the user simply gets asked for a code next time
         await setDeviceTrusted(session.device.id, userId).catch((err) => {
