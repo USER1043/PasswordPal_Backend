@@ -13,29 +13,26 @@ erDiagram
     users ||--o{ recovery_challenges : "recovers with"
     users ||--o{ login_attempts : "attempted by"
     users ||--o{ device_events : "history of"
-    user_devices ||--o{ refresh_tokens : "holds"
     user_devices ||--o{ device_events : "target / actor"
-    users ||--o{ sync_queue : ""
-    users ||--o{ conflicts : ""
 ```
 
 ## Tables
 
 | Table | Purpose | Key columns |
 | :--- | :--- | :--- |
-| `users` | One row per account | `email` (unique), `salt`, `server_hash` (Argon2id of the client `auth_hash`), `wrapped_mek`, `kdf_params` |
+| `users` | One row per account | `email` (stored lowercase, unique regardless of case), `salt`, `server_hash` (Argon2id of the client `auth_hash`), `wrapped_mek`, `kdf_params` |
 | `vault_records` | Encrypted vault entries | `encrypted_data`, `nonce`, `version` (optimistic lock), `is_deleted` (tombstone), `record_type` (`credential`/`folder`/`tag`) |
-| `user_devices` | One row per device that signed in | `device_fingerprint` (client UUID, unique per user), `is_revoked`, `is_blocked`, `trusted_until` (2FA skip window), `refresh_token` (hash) |
-| `refresh_tokens` | Refresh tokens by device | `token_hash` (SHA-256), `expires_at`, `is_revoked`, `replaced_by_token_id` |
+| `user_devices` | One row per device that signed in | `device_fingerprint` (client UUID, unique per user), `is_revoked`, `is_blocked`, `trusted_until` (2FA skip window), `refresh_token` (SHA-256 hash of the device's current refresh token) |
 | `mfa_settings` | TOTP state per user | `totp_secret_enc` (encrypted), `is_totp_enabled`, `backup_codes_enc` (hashed), `last_used_step` (replay protection) |
 | `login_attempts` | Login and secret-check history, also the rate-limit counter | `ip_address`, `was_successful`, `failure_reason`, `device_id`, `attempt_time` |
 | `recovery_keys` | Recovery verification key | `public_key` (Ed25519, 64 hex) |
 | `recovery_challenges` | One-time recovery challenges | `challenge_hash` (SHA-256), `user_id`, `expires_at` (5 minutes) |
 | `device_events` | Revoke, block and unblock history | `action`, target and actor device ids plus name snapshots |
-| `sync_queue`, `conflicts` | Reserved for server-side sync bookkeeping | Not used by the current controllers |
 
 Notes:
 
+- There is no server-side sync queue or conflict table: the app queues changes in its local SQLite and resolves conflicts on the device, using `vault_records.version`.
+- Emails are normalised to lowercase in `models/userModel.js` (`normalizeEmail`); a CHECK constraint rejects anything else.
 - `login_attempts.failure_reason` has a CHECK constraint. Adding a new reason in code requires a migration that extends it (see migrations `2026-10-05`, `2026-10-08`).
 - `vault_records` writes go through the SQL functions `atomic_upsert_vault_record` and `update_vault_record`, which enforce the version check atomically.
 - `login_attempts.user_id` is `ON DELETE SET NULL` at the database level, while most other tables cascade. (`DELETE /api/delete-account` also removes the user's login attempts explicitly.)
@@ -63,6 +60,7 @@ Run in filename order. Each file is safe to run twice. When a migration says "BE
 | `2026-10-08_login_attempt_totp_reasons.sql` | Failure reasons for 2FA code and backup-code checks |
 | `2026-10-09_totp_replay_protection.sql` | `mfa_settings.last_used_step` |
 | `2026-10-10_drop_legacy_recovery_columns.sql` | Remove `recovery_keys.key_hash` and `expires_at` |
+| `2026-11-28_schema_cleanup.sql` | Case-insensitive unique emails (stored lowercase); drop the unused `refresh_tokens`, `sync_queue` and `conflicts` tables and `user_devices.last_country`; index `login_attempts (user_id, attempt_time)`; drop the unused `record_type` index. Run right AFTER deploying the code that lowercases emails |
 
 ### Adding a migration
 

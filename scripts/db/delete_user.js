@@ -17,7 +17,7 @@ async function deleteUser() {
     const { data: user, error: findErr } = await supabase
         .from('users')
         .select('id')
-        .eq('email', email)
+        .eq('email', email.trim().toLowerCase()) // emails are stored lowercase
         .single();
 
     if (findErr || !user) {

@@ -3,13 +3,22 @@ import { supabase } from "../config/db.js";
 // --- User Data Access Helpers ---
 
 /**
+ * Emails are stored lowercase and unique regardless of case
+ * (scripts/migrations/2026-11-28_schema_cleanup.sql), so every lookup and insert
+ * goes through this.
+ */
+export function normalizeEmail(email) {
+  return typeof email === "string" ? email.trim().toLowerCase() : email;
+}
+
+/**
  * Create a new user with Zero Knowledge Auth fields.
  * @param {Object} validData - { email, salt, server_hash, wrapped_mek }
  */
 export async function createUser({ email, salt, server_hash, wrapped_mek }) {
   const { data, error } = await supabase
     .from("users")
-    .insert([{ email, salt, server_hash, wrapped_mek }])
+    .insert([{ email: normalizeEmail(email), salt, server_hash, wrapped_mek }])
     .select("id, email, created_at")
     .single();
 
@@ -26,7 +35,7 @@ export async function getUserByEmail(email) {
   const { data, error } = await supabase
     .from("users")
     .select("id, email, salt, server_hash, wrapped_mek")
-    .eq("email", email)
+    .eq("email", normalizeEmail(email))
     .single();
 
   if (error) throw error;
