@@ -47,10 +47,7 @@ import Joi from 'joi';
  * @property {string|null} refresh_token - Hashed or encrypted refresh token.
  * @property {boolean} is_revoked - Whether the device session has been revoked.
  * @property {string|null} revoked_at - ISO 8601 timestamp of revocation.
- * @property {boolean} is_blocked - Whether the user has blocked this device from their account.
- * @property {string|null} blocked_at - ISO 8601 timestamp of the block.
  * @property {string} token_expires_at - ISO 8601 timestamp when the device token expires.
- * @property {string|null} last_country - Country code from the last login IP geolocation.
  * @property {string} created_at - ISO 8601 creation timestamp.
  * @property {string|null} trusted_until - ISO 8601 timestamp until which the device is trusted (skips MFA).
  */
@@ -192,10 +189,7 @@ export const userDeviceSchema = Joi.object({
     refresh_token: Joi.string().allow(null).optional(),
     is_revoked: Joi.boolean().default(false),
     revoked_at: isoDate.allow(null).optional(),
-    is_blocked: Joi.boolean().default(false),
-    blocked_at: isoDate.allow(null).optional(),
     token_expires_at: isoDate.required(),
-    last_country: Joi.string().allow(null).optional(),
     created_at: isoDate.optional(),
     trusted_until: isoDate.allow(null).optional(),
 });

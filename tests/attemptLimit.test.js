@@ -19,7 +19,7 @@ vi.mock("../models/loginAttemptModel.js", () => ({
 vi.mock("../models/mfaSettingsModel.js", () => ({ getMfaSettings: vi.fn() }));
 vi.mock("../models/deviceModel.js", () => ({
   getDeviceByClientId: vi.fn().mockResolvedValue(null),
-  getDeviceForSession: vi.fn().mockResolvedValue({ is_revoked: false, is_blocked: false }),
+  getDeviceForSession: vi.fn().mockResolvedValue({ is_revoked: false }),
   revokeOtherDevices: vi.fn(),
 }));
 vi.mock("../config/db.js", () => {

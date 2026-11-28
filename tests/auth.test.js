@@ -39,8 +39,8 @@ vi.mock("../models/mfaSettingsModel.js", () => ({
 // Mock deviceModel - prevent real DB calls when registering devices on login
 vi.mock("../models/deviceModel.js", () => ({
   getDeviceByClientId: vi.fn().mockResolvedValue(null),
-  getDeviceForSession: vi.fn().mockResolvedValue({ is_revoked: false, is_blocked: false }),
-  registerUserDevice: vi.fn().mockResolvedValue({ id: "device-row-1", is_revoked: false, is_blocked: false }),
+  getDeviceForSession: vi.fn().mockResolvedValue({ is_revoked: false }),
+  registerUserDevice: vi.fn().mockResolvedValue({ id: "device-row-1", is_revoked: false }),
   setDeviceRefreshToken: vi.fn().mockResolvedValue(),
   updateDeviceToken: vi.fn().mockResolvedValue({}),
   revokeDeviceByToken: vi.fn().mockResolvedValue({}),
@@ -92,8 +92,8 @@ describe("Auth Routes (Zero Knowledge)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     deviceModel.getDeviceByClientId.mockResolvedValue(null);
-    deviceModel.getDeviceForSession.mockResolvedValue({ is_revoked: false, is_blocked: false });
-    deviceModel.registerUserDevice.mockResolvedValue({ id: "device-row-1", is_revoked: false, is_blocked: false });
+    deviceModel.getDeviceForSession.mockResolvedValue({ is_revoked: false });
+    deviceModel.registerUserDevice.mockResolvedValue({ id: "device-row-1", is_revoked: false });
   });
 
   describe("POST /auth/register", () => {
@@ -208,26 +208,10 @@ describe("Auth Routes (Zero Knowledge)", () => {
       expect(db.getUserByEmail).not.toHaveBeenCalled();
     });
 
-    it("should return 403 for a blocked device before checking the password", async () => {
-      db.getUserByEmail.mockResolvedValue({ id: "123", email: "test@example.com", server_hash: "unused" });
-      deviceModel.getDeviceByClientId.mockResolvedValue({ id: "device-row-1", is_revoked: true, is_blocked: true });
-
-      const res = await request(app)
-        .post("/auth/login")
-        .set("X-Device-Id", DEVICE_ID)
-        .send({ email: "test@example.com", auth_hash: "client_auth_hash" });
-
-      expect(res.status).toBe(403);
-      expect(res.body.code).toBe("DEVICE_BLOCKED");
-      expect(res.headers["set-cookie"]).toBeUndefined();
-      expect(deviceModel.registerUserDevice).not.toHaveBeenCalled();
-      expect(recordLoginAttempt).toHaveBeenCalledWith(expect.objectContaining({ wasSuccessful: false, deviceId: DEVICE_ID, failureReason: "device_blocked" }));
-    });
-
-    it("should allow a revoked (not blocked) device to log in again", async () => {
+    it("should allow a revoked device to log in again", async () => {
       const validHash = await argon2.hash("client_auth_hash", argon2Options);
       db.getUserByEmail.mockResolvedValue({ id: "123", email: "test@example.com", server_hash: validHash });
-      deviceModel.getDeviceByClientId.mockResolvedValue({ id: "device-row-1", is_revoked: true, is_blocked: false });
+      deviceModel.getDeviceByClientId.mockResolvedValue({ id: "device-row-1", is_revoked: true });
 
       const res = await request(app)
         .post("/auth/login")
@@ -339,8 +323,7 @@ describe("Auth Routes (Zero Knowledge)", () => {
     });
 
     it.each([
-      ["revoked", { is_revoked: true, is_blocked: false }],
-      ["blocked", { is_revoked: true, is_blocked: true }],
+      ["revoked", { is_revoked: true }],
       ["deleted", null],
     ])("should reject a refresh from a %s device", async (_label, deviceRow) => {
       deviceModel.getDeviceForSession.mockResolvedValue(deviceRow);

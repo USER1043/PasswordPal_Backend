@@ -11,7 +11,7 @@
 --   login_attempts   - rate-limiting and brute-force detection
 --   recovery_keys    - public key for signature-based master password reset
 --   recovery_challenges - one-time challenges for recovery
---   device_events    - revoke / block / unblock history
+--   device_events    - device sign-out (revoke) history
 --
 -- ARCHITECTURE DECISIONS:
 --   - Audit logging is LOCAL ONLY (SQLite per device). No server-side audit table.
@@ -82,9 +82,6 @@ CREATE TABLE IF NOT EXISTS public.user_devices (
                                                     -- Persisted in Keychain/Keystore. Never changes on re-login.
     is_revoked          BOOLEAN     NOT NULL DEFAULT FALSE,
     revoked_at          TIMESTAMPTZ,                -- Nullable - set when device is explicitly revoked
-    is_blocked          BOOLEAN     NOT NULL DEFAULT FALSE, -- User blocked this device from their account.
-                                                    -- Unlike is_revoked, a re-login does not clear it.
-    blocked_at          TIMESTAMPTZ,                -- Nullable - set when device is blocked
     refresh_token       TEXT,                       -- SHA-256 hash of the device's current refresh token.
                                                     -- Never store the raw token.
     token_expires_at    TIMESTAMPTZ NOT NULL,       -- Server-side expiry of refresh_token
@@ -97,10 +94,10 @@ CREATE TABLE IF NOT EXISTS public.user_devices (
 
 CREATE INDEX IF NOT EXISTS idx_user_devices_user  ON public.user_devices (user_id);
 
--- Per-request session check in verifySession (id + user_id -> is_revoked, is_blocked).
+-- Per-request session check in verifySession (id + user_id -> is_revoked).
 -- Covering index so the lookup can be answered as an index-only scan.
 CREATE INDEX IF NOT EXISTS idx_user_devices_session
-    ON public.user_devices (id, user_id) INCLUDE (is_revoked, is_blocked);
+    ON public.user_devices (id, user_id) INCLUDE (is_revoked);
 
 -- Partial index - only non-revoked tokens are ever looked up during auth
 CREATE INDEX IF NOT EXISTS idx_user_devices_token ON public.user_devices (refresh_token)
@@ -177,7 +174,8 @@ CREATE INDEX IF NOT EXISTS idx_recovery_challenges_user ON public.recovery_chall
 -- ============================================================================
 -- 7. DEVICE EVENTS
 -- ============================================================================
--- History of revoke / block / unblock actions, shown in the audit log.
+-- History of device sign-outs (revoke), shown in the audit log. 'block' and
+-- 'unblock' stay allowed for rows written before device blocking was removed.
 CREATE TABLE IF NOT EXISTS public.device_events (
     id                 UUID        PRIMARY KEY DEFAULT uuid_generate_v4(),
     user_id            UUID        NOT NULL REFERENCES public.users(id) ON DELETE CASCADE,

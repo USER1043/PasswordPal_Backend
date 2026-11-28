@@ -13,7 +13,7 @@ vi.mock("../config/db.js", () => {
 });
 
 import {
-  revokeDeviceById, revokeOtherDevices, setDeviceBlocked,
+  revokeDeviceById, revokeOtherDevices,
   setDeviceTrusted, clearTrustedDevices, isDeviceTrusted,
 } from "../models/deviceModel.js";
 
@@ -28,13 +28,6 @@ describe("device trust in the model", () => {
   it("revoking all other devices cancels their trust", async () => {
     await revokeOtherDevices("u1", "d1");
     expect(state.updates[0]).toMatchObject({ is_revoked: true, trusted_until: null });
-  });
-
-  it("blocking a device cancels its trust; unblocking does not touch it", async () => {
-    await setDeviceBlocked("d1", "u1", true);
-    expect(state.updates[0]).toMatchObject({ is_blocked: true, trusted_until: null });
-    await setDeviceBlocked("d1", "u1", false);
-    expect(state.updates[1]).not.toHaveProperty("trusted_until");
   });
 
   it("clearTrustedDevices nulls trusted_until", async () => {

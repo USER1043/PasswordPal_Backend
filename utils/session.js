@@ -40,8 +40,7 @@ export function setSessionCookies(res, { id, email, did, authTime = Math.floor(D
 }
 
 /**
- * Complete a login: register the device, refuse blocked devices, then issue
- * device-bound session cookies.
+ * Complete a login: register the device, then issue device-bound session cookies.
  *
  * @returns {Promise<{ok: true, device: object} | {ok: false, status: number, body: object}>}
  */
@@ -58,12 +57,8 @@ export async function issueSession(req, res, user) {
   const deviceName = req.headers["user-agent"] || "Unknown Device";
   const device = await registerUserDevice(user.id, deviceName, clientDeviceId);
 
-  if (!device || device.is_blocked) {
-    return {
-      ok: false,
-      status: 403,
-      body: { error: "This device has been blocked from this account.", code: "DEVICE_BLOCKED" },
-    };
+  if (!device) {
+    return { ok: false, status: 500, body: { error: "Could not register this device." } };
   }
 
   const { refreshToken } = setSessionCookies(res, { id: user.id, email: user.email, did: device.id });

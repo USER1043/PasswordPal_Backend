@@ -25,7 +25,7 @@ describe('verifySession Middleware', () => {
         };
         next = vi.fn();
         process.env.JWT_SECRET = 'test-secret';
-        getDeviceForSession.mockResolvedValue({ is_revoked: false, is_blocked: false });
+        getDeviceForSession.mockResolvedValue({ is_revoked: false });
     });
 
     it('should call next if valid token is provided', async () => {
@@ -77,8 +77,7 @@ describe('verifySession Middleware', () => {
     });
 
     it.each([
-        ['revoked', { is_revoked: true, is_blocked: false }],
-        ['blocked', { is_revoked: true, is_blocked: true }],
+        ['revoked', { is_revoked: true }],
         ['missing', null],
     ])('should return 401 if the device is %s', async (_label, deviceRow) => {
         getDeviceForSession.mockResolvedValue(deviceRow);

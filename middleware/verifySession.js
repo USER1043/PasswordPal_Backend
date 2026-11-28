@@ -7,7 +7,7 @@ import { getDeviceForSession } from '../models/deviceModel.js';
  * Logic:
  * 1. Checks for 'sb-access-token' in request cookies.
  * 2. Verifies the token using the secret.
- * 3. Checks the token's device (`did`) is still active - not revoked or blocked.
+ * 3. Checks the token's device (`did`) is still active - not revoked.
  * 4. Decodes the user info and attaches it to `req.user`.
  * 5. Passes control to next middleware if valid, otherwise returns 401.
  */
@@ -32,7 +32,7 @@ export const verifySession = async (req, res, next) => {
 
   try {
     const device = await getDeviceForSession(decoded.did, decoded.id);
-    if (!device || device.is_revoked || device.is_blocked) {
+    if (!device || device.is_revoked) {
       return res.status(401).json({ error: 'Session revoked. Please login again.', code: 'SESSION_REVOKED' });
     }
   } catch (err) {

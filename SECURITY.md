@@ -25,7 +25,7 @@ Out of scope: denial of service by sheer volume, social engineering, and issues 
 ## Security model in brief
 
 - The server never receives the master password. It stores an Argon2id hash of a client-derived `auth_hash`, and an encrypted vault it cannot read.
-- Sessions are device-bound `HttpOnly` cookies. Revoking or blocking a device invalidates its session.
+- Sessions are device-bound `HttpOnly` cookies. Revoking (signing out) a device invalidates its session.
 - Failed password, code and recovery attempts share a per-IP limit of 5 per 15 minutes.
 - TOTP codes are single-use and refuse replay. Account recovery requires an Ed25519 signature over a one-time challenge.
 - Row Level Security is enabled on all tables and the public database roles are locked out.

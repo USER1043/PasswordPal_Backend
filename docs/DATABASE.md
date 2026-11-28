@@ -22,12 +22,12 @@ erDiagram
 | :--- | :--- | :--- |
 | `users` | One row per account | `email` (stored lowercase, unique regardless of case), `salt`, `server_hash` (Argon2id of the client `auth_hash`), `wrapped_mek`, `kdf_params` |
 | `vault_records` | Encrypted vault entries | `encrypted_data`, `nonce`, `version` (optimistic lock), `is_deleted` (tombstone), `record_type` (`credential`/`folder`/`tag`) |
-| `user_devices` | One row per device that signed in | `device_fingerprint` (client UUID, unique per user), `is_revoked`, `is_blocked`, `trusted_until` (2FA skip window), `refresh_token` (SHA-256 hash of the device's current refresh token) |
+| `user_devices` | One row per device that signed in | `device_fingerprint` (client UUID, unique per user), `is_revoked`, `trusted_until` (2FA skip window), `refresh_token` (SHA-256 hash of the device's current refresh token) |
 | `mfa_settings` | TOTP state per user | `totp_secret_enc` (encrypted), `is_totp_enabled`, `backup_codes_enc` (hashed), `last_used_step` (replay protection) |
 | `login_attempts` | Login and secret-check history, also the rate-limit counter | `ip_address`, `was_successful`, `failure_reason`, `device_id`, `attempt_time` |
 | `recovery_keys` | Recovery verification key | `public_key` (Ed25519, 64 hex) |
 | `recovery_challenges` | One-time recovery challenges | `challenge_hash` (SHA-256), `user_id`, `expires_at` (5 minutes) |
-| `device_events` | Revoke, block and unblock history | `action`, target and actor device ids plus name snapshots |
+| `device_events` | Device sign-out (revoke) history; older rows may also be `block` / `unblock` | `action`, target and actor device ids plus name snapshots |
 
 Notes:
 
@@ -61,6 +61,7 @@ Run in filename order. Each file is safe to run twice. When a migration says "BE
 | `2026-10-09_totp_replay_protection.sql` | `mfa_settings.last_used_step` |
 | `2026-10-10_drop_legacy_recovery_columns.sql` | Remove `recovery_keys.key_hash` and `expires_at` |
 | `2026-11-28_schema_cleanup.sql` | Case-insensitive unique emails (stored lowercase); drop the unused `refresh_tokens`, `sync_queue` and `conflicts` tables and `user_devices.last_country`; index `login_attempts (user_id, attempt_time)`; drop the unused `record_type` index. Run right AFTER deploying the code that lowercases emails |
+| `2026-11-29_remove_device_blocking.sql` | Remove device blocking: drop `user_devices.is_blocked` and `blocked_at` (still-blocked devices stay signed out) and rebuild `idx_user_devices_session`. Run right AFTER deploying the code that no longer reads them |
 
 ### Adding a migration
 

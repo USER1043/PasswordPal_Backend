@@ -17,12 +17,12 @@ export function cleanDeviceName(rawDeviceName) {
 
 /**
  * Look up a user's device row by the client-generated device UUID.
- * Used before password verification so a blocked device is rejected early.
+ * Used at login to check whether "trust this device" is still active.
  */
 export async function getDeviceByClientId(userId, clientDeviceId) {
   const { data, error } = await supabase
     .from("user_devices")
-    .select("id, is_revoked, is_blocked, trusted_until")
+    .select("id, is_revoked, trusted_until")
     .eq("user_id", userId)
     .eq("device_fingerprint", clientDeviceId)
     .maybeSingle();
@@ -36,7 +36,6 @@ export async function getDeviceByClientId(userId, clientDeviceId) {
  * `device_fingerprint` holds the raw client device UUID, so re-logins from the
  * same install hit the (user_id, device_fingerprint) unique constraint and
  * update the existing row instead of duplicating it.
- * Never touches `is_blocked` - a re-login must not lift a block.
  */
 export async function registerUserDevice(userId, rawDeviceName, clientDeviceId) {
   const deviceName = cleanDeviceName(rawDeviceName);
@@ -54,7 +53,7 @@ export async function registerUserDevice(userId, rawDeviceName, clientDeviceId) 
       is_revoked: false,
       last_login: now,
     })
-    .select("id, is_revoked, is_blocked")
+    .select("id, is_revoked")
     .single();
 
   // 23505 = unique_violation: device already registered, update it instead
@@ -70,13 +69,11 @@ export async function registerUserDevice(userId, rawDeviceName, clientDeviceId) 
       })
       .eq("user_id", userId)
       .eq("device_fingerprint", clientDeviceId)
-      .eq("is_blocked", false)
-      .select("id, is_revoked, is_blocked")
-      .maybeSingle();
+      .select("id, is_revoked")
+      .single();
 
     if (updateError) throw updateError;
-    // No row updated means the device exists but is blocked
-    return updated || getDeviceByClientId(userId, clientDeviceId);
+    return updated;
   }
 
   if (insertError) throw insertError;
@@ -96,14 +93,14 @@ export async function setDeviceRefreshToken(deviceRowId, refreshToken) {
 }
 
 /**
- * Fetch the revocation/block state of the device a session belongs to.
+ * Fetch the revocation state of the device a session belongs to.
  * Runs on every authenticated request (verifySession) - served by the
  * idx_user_devices_session covering index.
  */
 export async function getDeviceForSession(deviceRowId, userId) {
   const { data, error } = await supabase
     .from("user_devices")
-    .select("is_revoked, is_blocked")
+    .select("is_revoked")
     .eq("id", deviceRowId)
     .eq("user_id", userId)
     .maybeSingle();
@@ -113,14 +110,14 @@ export async function getDeviceForSession(deviceRowId, userId) {
 }
 
 /**
- * Get a user's active devices, plus blocked ones so they can be unblocked.
+ * Get a user's signed-in (not revoked) devices.
  */
 export async function getDevicesByUserId(userId) {
   const { data, error } = await supabase
     .from("user_devices")
-    .select("id, user_id, device_name, last_login, is_revoked, is_blocked, blocked_at")
+    .select("id, user_id, device_name, last_login, is_revoked")
     .eq("user_id", userId)
-    .or("is_revoked.eq.false,is_blocked.eq.true")
+    .eq("is_revoked", false)
     .order("last_login", { ascending: false });
 
   if (error) throw error;
@@ -158,30 +155,6 @@ export async function revokeOtherDevices(userId, keepDeviceId) {
     .neq("id", keepDeviceId);
 
   if (error) throw error;
-}
-
-/**
- * Block or unblock a device for this user's account.
- * Blocking also revokes the current session. Unblocking only lifts the block -
- * the device stays signed out until it logs in again.
- */
-export async function setDeviceBlocked(deviceId, userId, blocked) {
-  const now = new Date().toISOString();
-  const changes = blocked
-    ? { is_blocked: true, blocked_at: now, is_revoked: true, revoked_at: now, trusted_until: null }
-    : { is_blocked: false, blocked_at: null };
-
-  const { data, error } = await supabase
-    .from("user_devices")
-    .update(changes)
-    .eq("id", deviceId)
-    .eq("user_id", userId)
-    .select("id");
-
-  if (error) throw error;
-  if (!data || data.length === 0) {
-    throw new Error("Device not found or not owned by user");
-  }
 }
 
 /**

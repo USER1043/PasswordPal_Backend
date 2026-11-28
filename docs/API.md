@@ -15,13 +15,12 @@ Base URL: `http://localhost:3000` in development. All bodies are JSON unless not
 | Status | Code | Meaning |
 | :--- | :--- | :--- |
 | 400 | `DEVICE_ID_REQUIRED` | Missing or malformed `X-Device-Id` |
-| 401 | `SESSION_REVOKED` | The session's device was revoked or blocked, or the session cannot be renewed. Sign in again |
+| 401 | `SESSION_REVOKED` | The session's device was revoked, or the session cannot be renewed. Sign in again |
 | 401 | `MFA_SESSION_EXPIRED` | The 5-minute 2FA step expired. Start the login again |
 | 401 | `TOTP_CODE_REUSED` | That authenticator code (or an earlier one) was already used |
 | 401 | `INVALID_CODE` | Wrong code when disabling 2FA |
 | 401 | `INVALID_CURRENT_PASSWORD` | Wrong current password on password change |
 | 401 | `CHALLENGE_INVALID` | Recovery challenge is unknown, expired or already used |
-| 403 | `DEVICE_BLOCKED` | This device is blocked from the account |
 | 403 | `REAUTH_REQUIRED` | Call `POST /auth/verify-password`, then retry |
 | 429 | | Too many failed attempts (5 per IP per 15 minutes, shared) |
 | 503 | | Database unreachable |
@@ -39,8 +38,8 @@ Base URL: `http://localhost:3000` in development. All bodies are JSON unless not
 | :--- | :--- | :--- | :--- |
 | POST | `/auth/register` | none | Create an account. Body: `email`, `salt`, `wrapped_mek`, `auth_hash`, `recovery_public_key` (64 hex). `201`, or `409` if the email exists |
 | GET | `/auth/params?email=` | none | Returns `{ salt }` so the app can derive its keys. `404` for an unknown email |
-| POST | `/auth/login` | none | Body: `email`, `auth_hash`. Needs `X-Device-Id`. Returns `{ user, wrapped_mek, salt, trusted_device }` and sets cookies, or `{ mfa_required: true }` with a pending cookie when 2FA applies. `401` on bad credentials, `403 DEVICE_BLOCKED`, `429` |
-| POST | `/auth/refresh` | refresh cookie | Issues new cookies. `401 SESSION_REVOKED` if the device is revoked or blocked |
+| POST | `/auth/login` | none | Body: `email`, `auth_hash`. Needs `X-Device-Id`. Returns `{ user, wrapped_mek, salt, trusted_device }` and sets cookies, or `{ mfa_required: true }` with a pending cookie when 2FA applies. `401` on bad credentials, `429` |
+| POST | `/auth/refresh` | refresh cookie | Issues new cookies. `401 SESSION_REVOKED` if the device is revoked |
 | POST | `/auth/logout` | none | Clears cookies and revokes the device the refresh token belongs to |
 | POST | `/auth/verify-password` | session | Body: `auth_hash`. Marks the session fresh. Counts failures against the limiter |
 | POST | `/auth/change-password` | session | Body: `salt`, `wrapped_mek`, `auth_hash` (new) and `current_auth_hash`. Signs out all other devices and clears trusted devices. `401 INVALID_CURRENT_PASSWORD` |
@@ -82,8 +81,6 @@ All vault routes need a session. Records are opaque to the server.
 | GET | `/api/devices` | session | The user's devices, with `isCurrent` set for the calling device |
 | POST | `/api/devices/register` | session | Body: `name`. Sets the display name of the calling device (the device row itself is created at login) |
 | POST | `/api/devices/:id/revoke` | session | End that device's session |
-| POST | `/api/devices/:id/block` | session | Block a device (`400` for the device in use) |
-| POST | `/api/devices/:id/unblock` | session | Remove a block |
 | GET | `/api/audit-logs?limit=&offset=` | session | `{ logs, device_events, total, total_success, total_failed, limit, offset }`. `limit` defaults to 50, max 100 |
 
 ## Sensitive actions (need `fresh`)
