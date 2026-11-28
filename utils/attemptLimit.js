@@ -4,11 +4,12 @@
 
 import { recordLoginAttempt, countRecentFailedAttempts } from "../models/loginAttemptModel.js";
 import { getClientDeviceId } from "./session.js";
+import { getClientIp } from "./clientIp.js";
 
 export const MAX_FAILED_ATTEMPTS = 5;
 export const RATE_LIMIT_WINDOW_MINUTES = 15;
 
-export const clientIpOf = (req) => req.ip || "0.0.0.0";
+export const clientIpOf = getClientIp;
 
 /** True once this IP has used up its failed attempts for the window. */
 export async function isRateLimited(req) {

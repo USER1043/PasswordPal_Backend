@@ -33,9 +33,10 @@ const makeApp = (env) => {
 };
 
 // Attempt a login and return the IP the server attributed it to
-const loginFrom = async (app, forwardedFor) => {
+const loginFrom = async (app, forwardedFor, extraHeaders = {}) => {
   const req = request(app).post("/auth/login").set("X-Device-Id", DEVICE_ID);
   if (forwardedFor) req.set("X-Forwarded-For", forwardedFor);
+  for (const [name, value] of Object.entries(extraHeaders)) req.set(name, value);
   await req.send({ email: "nobody@example.com", auth_hash: "guess" });
   return recordLoginAttempt.mock.calls.at(-1)[0].ipAddress;
 };
@@ -71,6 +72,46 @@ describe("client IP resolution", () => {
     it("ignores an address the client put in front of the proxy's entry", async () => {
       // Client sent "X-Forwarded-For: 6.6.6.6"; the proxy appended the real address.
       expect(await loginFrom(app, "6.6.6.6, 203.0.113.7")).toBe("203.0.113.7");
+    });
+  });
+
+  describe("edge header (CLIENT_IP_HEADER=cf-connecting-ip)", () => {
+    // Render behind Cloudflare: two proxies inside Render, Cloudflare at the edge
+    const app = makeApp({ CLIENT_IP_HEADER: "cf-connecting-ip", TRUST_PROXY_HOPS: "1" });
+    const cf = (ip) => ({ "CF-Connecting-IP": ip });
+
+    it("uses the address in the header, whatever the proxy chain says", async () => {
+      expect(await loginFrom(app, "6.6.6.6, 198.51.100.4, 10.25.0.9", cf("203.0.113.7"))).toBe("203.0.113.7");
+    });
+
+    it("rate-limits on the header address", async () => {
+      await loginFrom(app, "10.25.0.9", cf("203.0.113.7"));
+
+      expect(countRecentFailedAttempts.mock.calls[0][0]).toBe("203.0.113.7");
+    });
+
+    it("accepts IPv6 addresses", async () => {
+      expect(await loginFrom(app, "10.25.0.9", cf("2001:db8::7"))).toBe("2001:db8::7");
+    });
+
+    it.each([["not-an-ip"], ["203.0.113.7, 6.6.6.6"], [""]])("falls back to req.ip when the header is %j", async (value) => {
+      expect(await loginFrom(app, "10.25.0.9", cf(value))).toBe("10.25.0.9");
+    });
+
+    it("falls back to req.ip when the header is missing", async () => {
+      expect(await loginFrom(app, "10.25.0.9")).toBe("10.25.0.9");
+    });
+
+    it("ignores the header when CLIENT_IP_HEADER is not set", async () => {
+      const ip = await loginFrom(makeApp({}), undefined, cf("6.6.6.6"));
+
+      expect(isLoopback(ip)).toBe(true);
+    });
+
+    it.each([["x forwarded"], ["cf_connecting_ip"]])("ignores an invalid header name %j", async (name) => {
+      const ip = await loginFrom(makeApp({ CLIENT_IP_HEADER: name }), undefined, cf("6.6.6.6"));
+
+      expect(isLoopback(ip)).toBe(true);
     });
   });
 

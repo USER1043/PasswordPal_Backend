@@ -30,9 +30,15 @@ services:
         value: production
       - key: PORT
         value: "3000"
-      # Number of reverse proxies in front of the app, used to find the real
-      # client IP for login rate-limiting and the audit log. If the audit log
-      # shows a proxy address instead of your own public IP, raise this by one.
+      # Real client IP for login rate-limiting and the audit log. *.onrender.com
+      # is served through Cloudflare, which sets CF-Connecting-IP to the address
+      # that connected to it and overwrites any value a client sends. That does
+      # not depend on how many proxies Render puts behind Cloudflare.
+      - key: CLIENT_IP_HEADER
+        value: cf-connecting-ip
+      # Fallback when the header is missing: number of proxies trusted in
+      # X-Forwarded-For. Behind Render this gives Render's load balancer, not the
+      # client, so it only matters if CLIENT_IP_HEADER is removed.
       - key: TRUST_PROXY_HOPS
         value: "1"
 
